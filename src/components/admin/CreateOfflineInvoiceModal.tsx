@@ -28,6 +28,22 @@ interface Product {
   variants?: Array<{ weight: string; price: number }>;
 }
 
+const ENGRAVING_CHARGE_PER_PIECE = 25;
+
+const buildCustomizationData = (item: InvoiceLineItem) => {
+  if (!item.engraving) return item.customizationData || null;
+  const existing = item.customizationData?.isCustomized
+    ? Number(item.customizationData.customizationCharge || 0)
+    : 0;
+  return {
+    ...(item.customizationData || {}),
+    isCustomized: true,
+    engraving: true,
+    tag: "Engraving",
+    customizationCharge: existing + ENGRAVING_CHARGE_PER_PIECE * item.quantity
+  };
+};
+
 interface InvoiceLineItem {
   id: string;
   name: string;
@@ -37,7 +53,8 @@ interface InvoiceLineItem {
   quantity: number;
   selectedVariant: { weight: string; price: number } | null;
   gst_rate: number;
-  customizationData?: { isCustomized?: boolean; customizationCharge?: number } | null;
+  customizationData?: { isCustomized?: boolean; customizationCharge?: number; engraving?: boolean; tag?: string } | null;
+  engraving?: boolean;
 }
 
 const getProductOfferPercentage = (product?: Product) => {
@@ -332,7 +349,7 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
             quantity: item.quantity,
             selectedVariant: item.selectedVariant || null,
             discountPercentage: item.discountPercentage,
-            customizationData: item.customizationData || null
+            customizationData: buildCustomizationData(item)
           })),
           discountAmount: Number(discountAmount || 0),
           shippingFee: Number(shippingFee || 0),
@@ -482,7 +499,9 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
       const updated = [...prev];
       const item = updated[index];
       const qty = item.quantity || 1;
-      const newPrice = Math.round((newSubtotal / qty) * 100) / 100;
+      const built = buildCustomizationData(item);
+      const extra = built?.isCustomized ? Number(built.customizationCharge || 0) : 0;
+      const newPrice = Math.round((Math.max(0, newSubtotal - extra) / qty) * 100) / 100;
       const discountPercentage =
         item.basePrice > 0
           ? Math.min(100, Math.max(0, Math.round((1 - newPrice / item.basePrice) * 10000) / 100))
@@ -492,6 +511,15 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
         price: newPrice,
         discountPercentage
       };
+      return updated;
+    });
+  };
+
+  // Toggle Engraving (+₹25 per piece)
+  const handleToggleEngraving = (index: number) => {
+    setLineItems((prev) => {
+      const updated = [...prev];
+      updated[index] = { ...updated[index], engraving: !updated[index].engraving };
       return updated;
     });
   };
@@ -540,7 +568,7 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
           quantity: item.quantity,
           selectedVariant: item.selectedVariant || null,
           discountPercentage: item.discountPercentage,
-          customizationData: item.customizationData || null
+          customizationData: buildCustomizationData(item)
         })),
         discountAmount: Number(discountAmount || 0),
         shippingFee: Number(shippingFee || 0),
@@ -1064,10 +1092,11 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
                       {lineItems.map((item, index) => {
+                        const builtCustom = buildCustomizationData(item);
                         const itemSub =
                           item.price * item.quantity +
-                          (item.customizationData?.isCustomized
-                            ? Number(item.customizationData.customizationCharge || 0)
+                          (builtCustom?.isCustomized
+                            ? Number(builtCustom.customizationCharge || 0)
                             : 0);
                         return (
                           <tr key={index} className="hover:bg-gray-50">
@@ -1084,6 +1113,25 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
                                   ({item.selectedVariant.weight})
                                 </span>
                               )}
+                              <div className="flex items-center gap-2 mt-1.5">
+                                <button
+                                  type="button"
+                                  id={`engraving-toggle-${index}`}
+                                  onClick={() => handleToggleEngraving(index)}
+                                  className={`text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors ${
+                                    item.engraving
+                                      ? "bg-[#8E2A8B] text-white border-[#8E2A8B]"
+                                      : "bg-white text-[#8E2A8B] border-[#8E2A8B] hover:bg-[#8E2A8B]/10"
+                                  }`}
+                                >
+                                  {item.engraving ? "✓ Engraving" : "+ Engraving"}
+                                </button>
+                                {item.engraving && (
+                                  <span className="text-[10px] font-bold uppercase tracking-wide bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
+                                    Engraving +₹{ENGRAVING_CHARGE_PER_PIECE * item.quantity}
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="px-4 py-3 text-center">
                               {item.discountPercentage > 0 && (
