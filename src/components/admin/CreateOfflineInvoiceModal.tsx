@@ -462,7 +462,6 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
     setLineItems((prev) => {
       const updated = [...prev];
       const item = updated[index];
-      // Treat the new price as both basePrice (no discount) and price
       const discountPercentage =
         item.basePrice > 0
           ? Math.min(100, Math.max(0, Math.round((1 - newPrice / item.basePrice) * 10000) / 100))
@@ -470,6 +469,27 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
       updated[index] = {
         ...item,
         price: Math.round(newPrice * 100) / 100,
+        discountPercentage
+      };
+      return updated;
+    });
+  };
+
+  // Update Subtotal directly — back-calculates unit price from subtotal / qty
+  const handleUpdateSubtotal = (index: number, newSubtotal: number) => {
+    if (!Number.isFinite(newSubtotal) || newSubtotal < 0) return;
+    setLineItems((prev) => {
+      const updated = [...prev];
+      const item = updated[index];
+      const qty = item.quantity || 1;
+      const newPrice = Math.round((newSubtotal / qty) * 100) / 100;
+      const discountPercentage =
+        item.basePrice > 0
+          ? Math.min(100, Math.max(0, Math.round((1 - newPrice / item.basePrice) * 10000) / 100))
+          : 0;
+      updated[index] = {
+        ...item,
+        price: newPrice,
         discountPercentage
       };
       return updated;
@@ -1106,7 +1126,17 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
                               {invoiceGstRate === "" ? item.gst_rate : invoiceGstRate}%
                             </td>
                             <td className="px-4 py-3 text-right font-bold text-gray-900">
-                              ₹{itemSub.toLocaleString()}
+                              <input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                aria-label={`Subtotal for ${item.name}`}
+                                value={Math.round(itemSub * 100) / 100}
+                                onChange={(e) =>
+                                  handleUpdateSubtotal(index, Number(e.target.value))
+                                }
+                                className="w-28 border border-gray-300 rounded px-2 py-0.5 text-right font-bold focus:ring-2 focus:ring-[#8E2A8B]/20 focus:border-[#8E2A8B] outline-none"
+                              />
                             </td>
                             <td className="px-4 py-3 text-center">
                               <button
