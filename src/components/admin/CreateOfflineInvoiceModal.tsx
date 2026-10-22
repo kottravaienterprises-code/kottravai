@@ -496,6 +496,15 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
     });
   };
 
+  // Update Item Name directly
+  const handleUpdateName = (index: number, newName: string) => {
+    setLineItems((prev) => {
+      const updated = [...prev];
+      updated[index] = { ...updated[index], name: newName };
+      return updated;
+    });
+  };
+
   // Submit Invoice
   const handleSubmitInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1062,10 +1071,16 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
                             : 0);
                         return (
                           <tr key={index} className="hover:bg-gray-50">
-                            <td className="px-4 py-3 font-bold text-gray-800">
-                              {item.name}
+                            <td className="px-4 py-3">
+                              <input
+                                type="text"
+                                aria-label={`Product name for item ${index + 1}`}
+                                value={item.name}
+                                onChange={(e) => handleUpdateName(index, e.target.value)}
+                                className="w-full border border-gray-300 rounded px-2 py-1 text-xs font-bold text-gray-800 focus:ring-2 focus:ring-[#8E2A8B]/20 focus:border-[#8E2A8B] outline-none"
+                              />
                               {item.selectedVariant && (
-                                <span className="text-[10px] text-purple-600 ml-2 font-normal">
+                                <span className="text-[10px] text-purple-600 mt-0.5 block font-normal">
                                   ({item.selectedVariant.weight})
                                 </span>
                               )}
