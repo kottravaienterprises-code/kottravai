@@ -572,6 +572,7 @@ const runMigrations = async () => {
             ['address', 'TEXT'],
             ['city', 'VARCHAR(100)'],
             ['pincode', 'VARCHAR(20)'],
+            ['customer_pan', 'VARCHAR(10)'],
             ['affiliate_id', 'UUID'],
             ['referral_code', 'VARCHAR(255)'],
             ['total_gst_server', 'DECIMAL(10, 2)'],
@@ -1504,12 +1505,19 @@ app.post('/api/products', authenticateAdmin, logAdminAction('CREATE', 'product')
             shortDescription, description, keyFeatures, features, images, isBestSeller,
             isGiftBundleItem, isLive, isCustomRequest, customFormConfig, defaultFormFields, variants, hub,
             is_affiliate_eligible, affiliate_commission_rate, affiliate_payout_type, affiliate_fixed_amount, min_affiliate_level,
-            image_alts, imageAlts, isCustomizable, customizationCharge, allowImageUpload, allowCustomText, allowSpecialInstructions, maxTextLength, maxFileSize, allowedFileTypes, customizableTag, originalPrice, campaignTag, sku } = req.body;
+            image_alts, imageAlts, isCustomizable, customizationCharge, allowImageUpload, allowCustomText, allowSpecialInstructions, maxTextLength, maxFileSize, allowedFileTypes, customizableTag, originalPrice, campaignTag, sku,
+            gst_rate, gstRate } = req.body;
 
         if (!name) {
             console.error("❌ [CREATE_PRODUCT] Missing product name");
             return res.status(400).json({ error: "Product name is required" });
         }
+
+        const requestedGstRate = gst_rate ?? gstRate;
+        if (!isValidOptionalGstRate(requestedGstRate)) {
+            return res.status(400).json({ error: "GST rate must be between 0 and 100" });
+        }
+        const cleanGstRate = requestedGstRate == null ? 0 : Number(requestedGstRate);
 
         const cleanPrice = typeof price === 'string' ? parseFloat(price.replace(/,/g, '')) : Number(price);
         const productSlug = slug || name.toLowerCase().replace(/ /g, '-').replace(/[^\w-]+/g, '');
@@ -1543,7 +1551,7 @@ app.post('/api/products', authenticateAdmin, logAdminAction('CREATE', 'product')
                 affiliate_fixed_amount, min_affiliate_level,
                 normalized_name, normalized_category, normalized_description,
                 image_alts,
-                is_customizable, customization_charge, allow_image_upload, allow_custom_text, allow_special_instructions, max_text_length, max_file_size, allowed_file_types, customizable_tag, original_price, campaign_tag, sku
+                is_customizable, customization_charge, allow_image_upload, allow_custom_text, allow_special_instructions, max_text_length, max_file_size, allowed_file_types, customizable_tag, original_price, campaign_tag, sku, gst_rate
             ) VALUES (
                 $1, $2, $3, $4, $5, $6,
                 $7, $8, $9, $10, $11,
@@ -1552,7 +1560,7 @@ app.post('/api/products', authenticateAdmin, logAdminAction('CREATE', 'product')
                 $20, $21, $22,
                 $23, $24, $25, $26, $27,
                 $28,
-                $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40
+                $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41
             ) RETURNING *
         `, [
             name,
@@ -1594,7 +1602,8 @@ app.post('/api/products', authenticateAdmin, logAdminAction('CREATE', 'product')
             customizableTag || 'CUSTOMIZABLE',
             originalPrice !== undefined && originalPrice !== null && originalPrice !== "" && !isNaN(parseFloat(originalPrice)) ? parseFloat(originalPrice) : null,
             campaignTag || null,
-            sku || null
+            sku || null,
+            cleanGstRate
         ]);
 
         const data = result.rows[0];
@@ -1623,9 +1632,15 @@ app.put('/api/products/:id', authenticateAdmin, logAdminAction('UPDATE', 'produc
             shortDescription, description, keyFeatures, features, images, isBestSeller,
             isGiftBundleItem, isLive, isCustomRequest, customFormConfig, defaultFormFields, variants, hub,
             is_affiliate_eligible, affiliate_commission_rate, affiliate_payout_type, affiliate_fixed_amount, min_affiliate_level,
-            image_alts, imageAlts, isCustomizable, customizationCharge, allowImageUpload, allowCustomText, allowSpecialInstructions, maxTextLength, maxFileSize, allowedFileTypes, customizableTag, originalPrice, campaignTag, sku } = req.body;
+            image_alts, imageAlts, isCustomizable, customizationCharge, allowImageUpload, allowCustomText, allowSpecialInstructions, maxTextLength, maxFileSize, allowedFileTypes, customizableTag, originalPrice, campaignTag, sku,
+            gst_rate, gstRate } = req.body;
 
         const cleanPrice = typeof price === 'string' ? parseFloat(price.replace(/,/g, '')) : Number(price);
+        const requestedGstRate = gst_rate ?? gstRate;
+        if (!isValidOptionalGstRate(requestedGstRate)) {
+            return res.status(400).json({ error: "GST rate must be between 0 and 100" });
+        }
+        const cleanGstRate = requestedGstRate == null ? null : Number(requestedGstRate);
 
         const normalizeText = (text) => {
             if (!text) return '';
@@ -1659,7 +1674,8 @@ app.put('/api/products/:id', authenticateAdmin, logAdminAction('UPDATE', 'produc
                 image_alts = $28,
                 is_customizable = $30, customization_charge = $31, allow_image_upload = $32,
                 allow_custom_text = $33, allow_special_instructions = $34, max_text_length = $35,
-                max_file_size = $36, allowed_file_types = $37, customizable_tag = $38, original_price = $39, campaign_tag = $40, sku = $41
+                max_file_size = $36, allowed_file_types = $37, customizable_tag = $38, original_price = $39, campaign_tag = $40, sku = $41,
+                gst_rate = COALESCE($42, gst_rate)
             WHERE id = $29
             RETURNING *
         `, [
@@ -1703,7 +1719,8 @@ app.put('/api/products/:id', authenticateAdmin, logAdminAction('UPDATE', 'produc
             customizableTag || 'CUSTOMIZABLE',
             originalPrice !== undefined && originalPrice !== null && originalPrice !== "" && !isNaN(parseFloat(originalPrice)) ? parseFloat(originalPrice) : null,
             campaignTag || null,
-            sku || null
+            sku || null,
+            cleanGstRate
         ]);
 
         const data = result.rows[0];
@@ -2384,6 +2401,7 @@ app.get('/api/orders', async (req, res) => {
                 total_gst_server: parseFloat(row.total_gst_server || 0),
                 customer_company: row.customer_company,
                 customer_gstin: row.customer_gstin,
+                billing_address: row.billing_address,
                 place_of_supply: row.place_of_supply,
                 items: row.items,
                 paymentId: row.payment_id,
@@ -2667,6 +2685,31 @@ app.delete('/api/orders/:id', authenticateAdmin, async (req, res) => {
 // OFFLINE INVOICE ENDPOINTS (Admin Only)
 // ==========================================
 
+let customerPanColumnReady;
+const ensureCustomerPanColumn = () => {
+    if (!customerPanColumnReady) {
+        customerPanColumnReady = db.query(
+            'ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_pan VARCHAR(10)'
+        ).catch(err => {
+            customerPanColumnReady = null;
+            throw err;
+        });
+    }
+    return customerPanColumnReady;
+};
+
+const loadOfflineInvoiceProducts = async items => {
+    const catalogItems = items.filter(item => item.isCustomItem !== true);
+    const productIds = Array.from(new Set(catalogItems.map(item => item.id)));
+    if (productIds.length === 0) return [];
+
+    const result = await db.query(
+        'SELECT id, name, sku, price, original_price, variants, gst_rate FROM products WHERE id = ANY($1)',
+        [productIds]
+    );
+    return result.rows;
+};
+
 // Server-side Price Preview Endpoint (Side-effect free)
 app.post('/api/admin/invoices/offline/preview', authenticateAdmin, async (req, res) => {
     try {
@@ -2682,10 +2725,18 @@ app.post('/api/admin/invoices/offline/preview', authenticateAdmin, async (req, r
         if (!Array.isArray(items) || items.length === 0) {
             return res.status(400).json({ error: 'AT_LEAST_ONE_PRODUCT_REQUIRED' });
         }
-
         for (const item of items) {
-            if (!item.id || Number(item.quantity) <= 0) {
+            if ((item.isCustomItem !== true && !item.id) || Number(item.quantity) <= 0) {
                 return res.status(400).json({ error: 'INVALID_ITEM_QUANTITY' });
+            }
+            if (item.isCustomItem === true &&
+                (!String(item.name || '').trim() ||
+                    !Number.isFinite(Number(item.unitPrice)) ||
+                    Number(item.unitPrice) < 0 ||
+                    !Number.isFinite(Number(item.gstRate ?? 0)) ||
+                    Number(item.gstRate ?? 0) < 0 ||
+                    Number(item.gstRate ?? 0) > 100)) {
+                return res.status(400).json({ error: 'INVALID_CUSTOM_INVOICE_ITEM' });
             }
         }
 
@@ -2696,14 +2747,12 @@ app.post('/api/admin/invoices/offline/preview', authenticateAdmin, async (req, r
             return res.status(400).json({ error: 'INVALID_GST_RATE' });
         }
 
-        const uniqueProductIds = Array.from(new Set(items.map(item => item.id)));
-        const dbRes = await db.query(
-            'SELECT id, name, sku, price, original_price, variants, gst_rate FROM products WHERE id = ANY($1)',
-            [uniqueProductIds]
-        );
-        const dbProducts = dbRes.rows;
+        const catalogProductIds = new Set(items
+            .filter(item => item.isCustomItem !== true)
+            .map(item => item.id));
+        const dbProducts = await loadOfflineInvoiceProducts(items);
 
-        if (!dbProducts || dbProducts.length === 0) {
+        if (catalogProductIds.size > 0 && (!dbProducts || dbProducts.length !== catalogProductIds.size)) {
             return res.status(400).json({ error: 'NO_VALID_PRODUCTS_FOUND' });
         }
 
@@ -2727,6 +2776,8 @@ app.post('/api/admin/invoices/offline/preview', authenticateAdmin, async (req, r
 // Offline Invoice Creation Endpoint (Idempotent, Admin Only)
 app.post('/api/admin/invoices/offline', authenticateAdmin, async (req, res) => {
     try {
+        await ensureCustomerPanColumn();
+
         const {
             idempotencyKey,
             customer = {},
@@ -2759,10 +2810,28 @@ app.post('/api/admin/invoices/offline', authenticateAdmin, async (req, res) => {
         if (!Array.isArray(items) || items.length === 0) {
             return res.status(400).json({ error: 'AT_LEAST_ONE_PRODUCT_REQUIRED' });
         }
+        if (!customer.address || !customer.city || !customer.pincode) {
+            return res.status(400).json({ error: 'CUSTOMER_BILLING_ADDRESS_REQUIRED' });
+        }
+        if (customer.gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/.test(String(customer.gstin).trim().toUpperCase())) {
+            return res.status(400).json({ error: 'INVALID_CUSTOMER_GSTIN' });
+        }
+        if (customer.pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(String(customer.pan).trim().toUpperCase())) {
+            return res.status(400).json({ error: 'INVALID_CUSTOMER_PAN' });
+        }
 
         for (const item of items) {
-            if (!item.id || Number(item.quantity) <= 0) {
+            if ((item.isCustomItem !== true && !item.id) || Number(item.quantity) <= 0) {
                 return res.status(400).json({ error: 'INVALID_ITEM_QUANTITY' });
+            }
+            if (item.isCustomItem === true &&
+                (!String(item.name || '').trim() ||
+                    !Number.isFinite(Number(item.unitPrice)) ||
+                    Number(item.unitPrice) < 0 ||
+                    !Number.isFinite(Number(item.gstRate ?? 0)) ||
+                    Number(item.gstRate ?? 0) < 0 ||
+                    Number(item.gstRate ?? 0) > 100)) {
+                return res.status(400).json({ error: 'INVALID_CUSTOM_INVOICE_ITEM' });
             }
         }
 
@@ -2772,16 +2841,20 @@ app.post('/api/admin/invoices/offline', authenticateAdmin, async (req, res) => {
         if (!isValidOptionalGstRate(gstRate)) {
             return res.status(400).json({ error: 'INVALID_GST_RATE' });
         }
+        if (!['paid', 'pending', 'partial'].includes(String(paymentStatus).toLowerCase())) {
+            return res.status(400).json({ error: 'INVALID_PAYMENT_STATUS' });
+        }
+        if (invoiceDate && Number.isNaN(new Date(invoiceDate).getTime())) {
+            return res.status(400).json({ error: 'INVALID_INVOICE_DATE' });
+        }
 
         // 3. Load authoritative DB products
-        const uniqueProductIds = Array.from(new Set(items.map(item => item.id)));
-        const dbRes = await db.query(
-            'SELECT id, name, sku, price, original_price, variants, gst_rate FROM products WHERE id = ANY($1)',
-            [uniqueProductIds]
-        );
-        const dbProducts = dbRes.rows;
+        const catalogProductIds = new Set(items
+            .filter(item => item.isCustomItem !== true)
+            .map(item => item.id));
+        const dbProducts = await loadOfflineInvoiceProducts(items);
 
-        if (!dbProducts || dbProducts.length < uniqueProductIds.length) {
+        if (dbProducts.length !== catalogProductIds.size) {
             return res.status(400).json({ error: 'ONE_OR_MORE_PRODUCTS_NOT_FOUND' });
         }
 
@@ -2802,8 +2875,15 @@ app.post('/api/admin/invoices/offline', authenticateAdmin, async (req, res) => {
 
         // 6. Map Statuses and Created By
         const createdBy = req.adminUser ? (req.adminUser.username || req.adminUser.id) : 'admin';
-        const finalAmountPaid = Number(amountPaid) || (paymentStatus === 'paid' ? pricing.grandTotal : 0);
-        const payStatus = paymentStatus || (finalAmountPaid >= pricing.grandTotal ? 'paid' : 'pending');
+        const payStatus = String(paymentStatus).toLowerCase();
+        const finalAmountPaid = payStatus === 'paid'
+            ? pricing.grandTotal
+            : payStatus === 'pending'
+                ? 0
+                : Number(amountPaid);
+        if (payStatus === 'partial' && (finalAmountPaid <= 0 || finalAmountPaid >= pricing.grandTotal)) {
+            return res.status(400).json({ error: 'INVALID_PARTIAL_PAYMENT_AMOUNT' });
+        }
 
         const billingAddr = customer.address
             ? `${customer.address}, ${customer.city || ''}, ${customer.state || placeOfSupply} - ${customer.pincode || ''}`
@@ -2817,13 +2897,13 @@ app.post('/api/admin/invoices/offline', authenticateAdmin, async (req, res) => {
                 customer_company, customer_gstin, place_of_supply, billing_address, notes, created_by, idempotency_key,
                 customer_name, customer_email, customer_phone, address, city, state, pincode,
                 total, subtotal_server, shipping_server, total_server, total_gst_server,
-                items, payment_id, order_id, status
+                items, payment_id, order_id, status, customer_pan
             ) VALUES (
                 $1, $2, $3, $4, $5, $6,
                 $7, $8, $9, $10, $11, $12,
                 $13, $14, $15, $16, $17, $18, $19,
                 $20, $21, $22, $23, $24, $25, $26,
-                $27, $28, $29, $30, $31, $32, $33, $34, $35
+                $27, $28, $29, $30, $31, $32, $33, $34, $35, $36
             ) RETURNING *
         `, [
             'offline',
@@ -2846,8 +2926,8 @@ app.post('/api/admin/invoices/offline', authenticateAdmin, async (req, res) => {
             createdBy,
             idempotencyKey,
             customer.name || 'Offline Customer',
-            customer.email || 'offline@kottravai.in',
-            customer.phone || '0000000000',
+            customer.email ? String(customer.email).trim().toLowerCase() : '',
+            customer.phone ? String(customer.phone).trim() : '',
             customer.address || billingAddr,
             customer.city || '',
             customer.state || placeOfSupply,
@@ -2860,7 +2940,8 @@ app.post('/api/admin/invoices/offline', authenticateAdmin, async (req, res) => {
             JSON.stringify(pricing.items),
             paymentReference ? `${paymentReference}-${invoiceNumber}` : invoiceNumber,
             invoiceNumber,
-            'Processing'
+            'Processing',
+            customer.pan ? String(customer.pan).trim().toUpperCase() : null
         ]);
 
         const newOrder = insertRes.rows[0];
@@ -2871,6 +2952,182 @@ app.post('/api/admin/invoices/offline', authenticateAdmin, async (req, res) => {
     } catch (err) {
         console.error('❌ [CREATE_OFFLINE_INVOICE_CRASH]:', err.message);
         return res.status(500).json({ error: err.message || 'INTERNAL_SERVER_ERROR' });
+    }
+});
+
+// Update an existing offline invoice without changing its invoice number.
+app.put('/api/admin/invoices/offline/:id', authenticateAdmin, async (req, res) => {
+    try {
+        await ensureCustomerPanColumn();
+
+        const existingRes = await db.query(
+            "SELECT id, invoice_number FROM orders WHERE id = $1 AND source = 'offline'",
+            [req.params.id]
+        );
+        if (existingRes.rows.length === 0) {
+            return res.status(404).json({ error: 'OFFLINE_INVOICE_NOT_FOUND' });
+        }
+
+        const {
+            customer = {},
+            placeOfSupply = 'Tamil Nadu',
+            items = [],
+            discountAmount = 0,
+            shippingFee = 0,
+            shippingTaxRate = 0,
+            gstRate = null,
+            paymentStatus = 'paid',
+            paymentMethod = 'Cash',
+            paymentReference = null,
+            amountPaid = 0,
+            notes = null,
+            invoiceDate = null
+        } = req.body;
+
+        if (!customer.name || String(customer.name).trim().length < 2) {
+            return res.status(400).json({ error: 'CUSTOMER_NAME_REQUIRED' });
+        }
+        if (!customer.address || !customer.city || !customer.pincode) {
+            return res.status(400).json({ error: 'CUSTOMER_BILLING_ADDRESS_REQUIRED' });
+        }
+        if (!Array.isArray(items) || items.length === 0) {
+            return res.status(400).json({ error: 'AT_LEAST_ONE_PRODUCT_REQUIRED' });
+        }
+        if (items.some(item =>
+            (item.isCustomItem !== true && !item.id) ||
+            !Number.isInteger(Number(item.quantity)) ||
+            Number(item.quantity) < 1 ||
+            (item.isCustomItem === true &&
+                (!String(item.name || '').trim() ||
+                    !Number.isFinite(Number(item.unitPrice)) ||
+                    Number(item.unitPrice) < 0 ||
+                    !Number.isFinite(Number(item.gstRate ?? 0)) ||
+                    Number(item.gstRate ?? 0) < 0 ||
+                    Number(item.gstRate ?? 0) > 100))
+        )) {
+            return res.status(400).json({ error: 'INVALID_ITEM_QUANTITY' });
+        }
+        if (Number(discountAmount) < 0 || Number(shippingFee) < 0 || Number(amountPaid) < 0) {
+            return res.status(400).json({ error: 'INVALID_NUMERIC_VALUE' });
+        }
+        if (!isValidOptionalGstRate(gstRate)) {
+            return res.status(400).json({ error: 'INVALID_GST_RATE' });
+        }
+        if (customer.gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/.test(String(customer.gstin).trim().toUpperCase())) {
+            return res.status(400).json({ error: 'INVALID_CUSTOMER_GSTIN' });
+        }
+        if (customer.pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(String(customer.pan).trim().toUpperCase())) {
+            return res.status(400).json({ error: 'INVALID_CUSTOMER_PAN' });
+        }
+        if (!['paid', 'pending', 'partial'].includes(String(paymentStatus).toLowerCase())) {
+            return res.status(400).json({ error: 'INVALID_PAYMENT_STATUS' });
+        }
+        if (invoiceDate && Number.isNaN(new Date(invoiceDate).getTime())) {
+            return res.status(400).json({ error: 'INVALID_INVOICE_DATE' });
+        }
+
+        const catalogProductIds = new Set(items
+            .filter(item => item.isCustomItem !== true)
+            .map(item => item.id));
+        const dbProducts = await loadOfflineInvoiceProducts(items);
+        if (dbProducts.length !== catalogProductIds.size) {
+            return res.status(400).json({ error: 'ONE_OR_MORE_PRODUCTS_NOT_FOUND' });
+        }
+
+        const pricing = orderPricing.calculateOfflinePricing({
+            items,
+            dbProducts,
+            placeOfSupply,
+            discountAmount,
+            shippingFee,
+            shippingTaxRate,
+            gstRate
+        });
+        const normalizedPaymentStatus = String(paymentStatus).toLowerCase();
+        const paidAmount = normalizedPaymentStatus === 'paid'
+            ? pricing.grandTotal
+            : normalizedPaymentStatus === 'pending'
+                ? 0
+                : Number(amountPaid);
+        if (normalizedPaymentStatus === 'partial' && (paidAmount <= 0 || paidAmount >= pricing.grandTotal)) {
+            return res.status(400).json({ error: 'INVALID_PARTIAL_PAYMENT_AMOUNT' });
+        }
+
+        const billingAddress = [
+            customer.address,
+            customer.city,
+            customer.state || placeOfSupply,
+            customer.pincode
+        ].filter(Boolean).join(', ');
+        const updated = await db.query(`
+            UPDATE orders SET
+                invoice_date = COALESCE($2, invoice_date),
+                customer_name = $3,
+                customer_email = $4,
+                customer_phone = $5,
+                customer_company = $6,
+                customer_gstin = $7,
+                place_of_supply = $8,
+                billing_address = $9,
+                notes = $10,
+                payment_status = $11,
+                payment_method = $12,
+                payment_reference = $13,
+                amount_paid = $14,
+                discount_server = $15,
+                taxable_amount_server = $16,
+                cgst_server = $17,
+                sgst_server = $18,
+                igst_server = $19,
+                total = $20,
+                total_server = $20,
+                subtotal_server = $21,
+                shipping_server = $22,
+                total_gst_server = $23,
+                items = $24,
+                address = $25,
+                city = $26,
+                state = $27,
+                pincode = $28,
+                customer_pan = $29
+            WHERE id = $1 AND source = 'offline'
+            RETURNING *
+        `, [
+            req.params.id,
+            invoiceDate ? new Date(invoiceDate) : null,
+            String(customer.name).trim(),
+            String(customer.email || '').trim().toLowerCase(),
+            String(customer.phone || '').trim(),
+            customer.company ? String(customer.company).trim() : null,
+            customer.gstin ? String(customer.gstin).trim().toUpperCase() : null,
+            placeOfSupply,
+            billingAddress,
+            notes ? String(notes).trim() : null,
+            normalizedPaymentStatus,
+            paymentMethod || 'Cash',
+            paymentReference ? String(paymentReference).trim() : null,
+            paidAmount,
+            pricing.discount,
+            pricing.taxableAmount,
+            pricing.cgst,
+            pricing.sgst,
+            pricing.igst,
+            pricing.grandTotal,
+            pricing.subtotal,
+            pricing.shippingFee,
+            pricing.cgst + pricing.sgst + pricing.igst + pricing.shippingTax,
+            JSON.stringify(pricing.items),
+            customer.address || '',
+            customer.city || '',
+            customer.state || placeOfSupply,
+            customer.pincode || '',
+            customer.pan ? String(customer.pan).trim().toUpperCase() : null
+        ]);
+
+        return res.json({ success: true, order: updated.rows[0] });
+    } catch (err) {
+        console.error('❌ [UPDATE_OFFLINE_INVOICE_ERROR]:', err);
+        return res.status(500).json({ error: 'FAILED_TO_UPDATE_OFFLINE_INVOICE' });
     }
 });
 

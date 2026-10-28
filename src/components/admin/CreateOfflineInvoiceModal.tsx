@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import {
   X,
@@ -30,17 +30,56 @@ interface Product {
 
 const ENGRAVING_CHARGE_PER_PIECE = 25;
 
+const hasEngravingCustomization = (customizationData?: InvoiceLineItem["customizationData"]) =>
+  Boolean(
+    customizationData?.engraving ||
+      customizationData?.tag?.trim().toLowerCase() === "engraving"
+  );
+
 const buildCustomizationData = (item: InvoiceLineItem) => {
-  if (!item.engraving) return item.customizationData || null;
-  const existing = item.customizationData?.isCustomized
-    ? Number(item.customizationData.customizationCharge || 0)
+  const existingData = item.customizationData;
+  const existingCharge = existingData?.isCustomized
+    ? Number(existingData.customizationCharge || 0)
     : 0;
+  const previousEngravingCharge = hasEngravingCustomization(existingData)
+    ? ENGRAVING_CHARGE_PER_PIECE * item.quantity
+    : 0;
+  const otherCustomizationCharge = Math.max(
+    0,
+    existingCharge - previousEngravingCharge
+  );
+
+  if (!item.engraving) {
+    if (!hasEngravingCustomization(existingData)) return existingData || null;
+
+    const hasOtherCustomization =
+      otherCustomizationCharge > 0 ||
+      Boolean(
+        existingData?.customText ||
+          existingData?.customImage ||
+          existingData?.specialInstructions
+      );
+    if (!hasOtherCustomization) return null;
+
+    return {
+      ...existingData,
+      isCustomized: true,
+      engraving: false,
+      tag:
+        existingData?.tag?.trim().toLowerCase() === "engraving"
+          ? undefined
+          : existingData?.tag,
+      customizationCharge: otherCustomizationCharge,
+    };
+  }
+
   return {
-    ...(item.customizationData || {}),
+    ...(existingData || {}),
     isCustomized: true,
     engraving: true,
     tag: "Engraving",
-    customizationCharge: existing + ENGRAVING_CHARGE_PER_PIECE * item.quantity
+    customizationCharge:
+      otherCustomizationCharge + ENGRAVING_CHARGE_PER_PIECE * item.quantity,
   };
 };
 
@@ -53,7 +92,16 @@ interface InvoiceLineItem {
   quantity: number;
   selectedVariant: { weight: string; price: number } | null;
   gst_rate: number;
-  customizationData?: { isCustomized?: boolean; customizationCharge?: number; engraving?: boolean; tag?: string } | null;
+  isCustomItem?: boolean;
+  customizationData?: {
+    isCustomized?: boolean;
+    customizationCharge?: number;
+    engraving?: boolean;
+    tag?: string;
+    customText?: string;
+    customImage?: string;
+    specialInstructions?: string;
+  } | null;
   engraving?: boolean;
 }
 
@@ -131,6 +179,7 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
   const [customerCompany, setCustomerCompany] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
+  const [customerPan, setCustomerPan] = useState("");
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("");
   const [placeOfSupply, setPlaceOfSupply] = useState("Tamil Nadu");
@@ -143,6 +192,11 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
   const [selectedVariant, setSelectedVariant] = useState<any>(null);
   const [productSearch, setProductSearch] = useState("");
   const [productCategory, setProductCategory] = useState("");
+  const [showCustomItemForm, setShowCustomItemForm] = useState(false);
+  const [customItemName, setCustomItemName] = useState("");
+  const [customItemPrice, setCustomItemPrice] = useState("");
+  const [customItemGstRate, setCustomItemGstRate] = useState("0");
+  const [customItemQuantity, setCustomItemQuantity] = useState(1);
 
   const [lineItems, setLineItems] = useState<InvoiceLineItem[]>([]);
 
@@ -166,6 +220,7 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdOrder, setCreatedOrder] = useState<any>(null);
   const [errorMessage, setErrorMessage] = useState("");
+  const submitErrorRef = useRef<HTMLDivElement>(null);
 
   const getProductCategory = (product: Product) =>
     product.category?.trim() ||
@@ -231,7 +286,7 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
     }
     const addressObject =
       addressDetails && typeof addressDetails === "object" ? addressDetails : null;
-    const loadedItems = rawItems.map((item: any) => {
+    const loadedItems = rawItems.map((item: any, index: number) => {
       const id = item.id || item.productId;
       const product = products.find((candidate) => candidate.id === id);
       const basePrice = Number(
@@ -244,7 +299,7 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
           0
       );
       return {
-        id,
+        id: item.isCustomItem ? `custom-${index}` : id,
         name: item.name || item.productName || product?.name || "Invoice item",
         price: Number(item.unitPrice ?? item.price ?? basePrice),
         basePrice,
@@ -252,7 +307,9 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
         quantity: Number(item.quantity || 1),
         selectedVariant: item.selectedVariant || null,
         gst_rate: Number(item.gstRate ?? item.gst_rate ?? product?.gst_rate ?? 0),
+        isCustomItem: Boolean(item.isCustomItem),
         customizationData: item.customizationData || null,
+        engraving: hasEngravingCustomization(item.customizationData),
       };
     });
 
@@ -260,6 +317,7 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
     setCustomerCompany(editingOrder.customer_company || editingOrder.customerCompany || "");
     setCustomerEmail(editingOrder.customer_email || editingOrder.customerEmail || "");
     setCustomerPhone(editingOrder.customer_phone || editingOrder.customerPhone || "");
+    setCustomerPan(editingOrder.customer_pan || editingOrder.customerPan || "");
     setCustomerGstin(editingOrder.customer_gstin || editingOrder.customerGstin || "");
     setAddress(
       addressObject?.address ||
@@ -314,6 +372,7 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
     setCustomerCompany("");
     setCustomerEmail("");
     setCustomerPhone("");
+    setCustomerPan("");
     setAddress("");
     setCity("");
     setPlaceOfSupply("Tamil Nadu");
@@ -346,6 +405,11 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
           placeOfSupply,
           items: lineItems.map((item) => ({
             id: item.id,
+            name: item.name.trim(),
+            isCustomItem: item.isCustomItem || false,
+            ...(item.isCustomItem
+              ? { unitPrice: item.price, gstRate: item.gst_rate }
+              : {}),
             quantity: item.quantity,
             selectedVariant: item.selectedVariant || null,
             discountPercentage: item.discountPercentage,
@@ -441,6 +505,51 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
     setSelectedDiscountPercentage(0);
     setSelectedQty(1);
     setSelectedVariant(null);
+  };
+
+  const handleAddCustomItem = () => {
+    const name = customItemName.trim();
+    const price = Number(customItemPrice);
+    const gstRate = Number(customItemGstRate);
+    const quantity = Number(customItemQuantity);
+
+    if (!name) {
+      setErrorMessage("Enter a name for the invoice-only item");
+      return;
+    }
+    if (!Number.isFinite(price) || price < 0) {
+      setErrorMessage("Enter a valid price for the invoice-only item");
+      return;
+    }
+    if (!Number.isFinite(gstRate) || gstRate < 0 || gstRate > 100) {
+      setErrorMessage("GST rate must be between 0 and 100");
+      return;
+    }
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      setErrorMessage("Quantity must be a whole number greater than zero");
+      return;
+    }
+
+    setLineItems((prev) => [
+      ...prev,
+      {
+        id: `custom-${Date.now()}-${prev.length}`,
+        name,
+        price: Math.round(price * 100) / 100,
+        basePrice: Math.round(price * 100) / 100,
+        discountPercentage: 0,
+        quantity,
+        selectedVariant: null,
+        gst_rate: gstRate,
+        isCustomItem: true,
+      },
+    ]);
+    setCustomItemName("");
+    setCustomItemPrice("");
+    setCustomItemGstRate("0");
+    setCustomItemQuantity(1);
+    setShowCustomItemForm(false);
+    setErrorMessage("");
   };
 
   // Remove Item
@@ -556,6 +665,7 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
           company: customerCompany.trim() || undefined,
           email: customerEmail.trim() || undefined,
           phone: customerPhone.trim() || undefined,
+          pan: customerPan.trim().toUpperCase() || undefined,
           address: address.trim() || undefined,
           city: city.trim() || undefined,
           state: placeOfSupply,
@@ -565,6 +675,11 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
         placeOfSupply,
         items: lineItems.map((item) => ({
           id: item.id,
+          name: item.name.trim(),
+          isCustomItem: item.isCustomItem || false,
+          ...(item.isCustomItem
+            ? { unitPrice: item.price, gstRate: item.gst_rate }
+            : {}),
           quantity: item.quantity,
           selectedVariant: item.selectedVariant || null,
           discountPercentage: item.discountPercentage,
@@ -607,10 +722,19 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
       }
     } catch (err: any) {
       console.error("Create Offline Invoice Failure:", err);
+      const responseErrors = err.response?.data?.errors;
       setErrorMessage(
-        err.response?.data?.error ||
+        (Array.isArray(responseErrors) ? responseErrors.join(". ") : "") ||
+          err.response?.data?.error ||
+          err.response?.data?.message ||
           err.message ||
           "Failed to create offline invoice"
+      );
+      requestAnimationFrame(() =>
+        submitErrorRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        })
       );
     } finally {
       setIsSubmitting(false);
@@ -731,6 +855,7 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
                         source: createdOrder.source || "offline",
                         place_of_supply: createdOrder.place_of_supply,
                         customer_gstin: createdOrder.customer_gstin,
+                        customer_pan: createdOrder.customer_pan,
                         customer_company: createdOrder.customer_company,
                         billing_address: createdOrder.billing_address,
                         items:
@@ -818,6 +943,19 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
                   </div>
                   <div>
                     <label className="text-xs font-bold text-gray-700 block mb-1">
+                      Customer PAN (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="ABCDE1234F"
+                      maxLength={10}
+                      value={customerPan}
+                      onChange={(e) => setCustomerPan(e.target.value.toUpperCase())}
+                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-[#8E2A8B]/20 focus:border-[#8E2A8B] outline-none font-mono uppercase"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">
                       Email Address (Optional)
                     </label>
                     <input
@@ -861,7 +999,7 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="md:col-span-2">
                     <label className="text-xs font-bold text-gray-700 block mb-1">
-                      Billing Address
+                      Billing Address *
                     </label>
                     <input
                       type="text"
@@ -874,7 +1012,7 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
                   </div>
                   <div>
                     <label className="text-xs font-bold text-gray-700 block mb-1">
-                      City & Pincode
+                      City & Pincode *
                     </label>
                     <div className="flex gap-2">
                       <input
@@ -1075,6 +1213,69 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
                     <Plus size={16} /> Add Product
                   </button>
                 </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomItemForm((visible) => !visible)}
+                    className="text-xs font-bold text-[#8E2A8B] hover:text-[#2D1B4E]"
+                  >
+                    {showCustomItemForm ? "Cancel invoice-only item" : "+ Add invoice-only item"}
+                  </button>
+                </div>
+                {showCustomItemForm && (
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 rounded-lg border border-purple-200 bg-purple-50 p-4">
+                    <input
+                      type="text"
+                      aria-label="Invoice-only item name"
+                      placeholder="Item name"
+                      value={customItemName}
+                      onChange={(e) => setCustomItemName(e.target.value)}
+                      className="border border-gray-300 rounded-lg px-3 py-2 text-xs sm:col-span-2"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      aria-label="Invoice-only item unit price"
+                      placeholder="Unit price (₹)"
+                      value={customItemPrice}
+                      onChange={(e) => setCustomItemPrice(e.target.value)}
+                      className="border border-gray-300 rounded-lg px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.01"
+                      aria-label="Invoice-only item GST rate"
+                      placeholder="GST %"
+                      value={customItemGstRate}
+                      onChange={(e) => setCustomItemGstRate(e.target.value)}
+                      className="border border-gray-300 rounded-lg px-3 py-2 text-xs"
+                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        min={1}
+                        step={1}
+                        aria-label="Invoice-only item quantity"
+                        value={customItemQuantity}
+                        onChange={(e) => setCustomItemQuantity(Number(e.target.value))}
+                        className="w-20 border border-gray-300 rounded-lg px-3 py-2 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddCustomItem}
+                        className="flex-1 bg-[#8E2A8B] text-white rounded-lg px-3 py-2 text-xs font-bold"
+                      >
+                        Add
+                      </button>
+                    </div>
+                    <p className="sm:col-span-5 text-[10px] text-gray-500">
+                      This item is added to this invoice only and will not appear in the website catalog.
+                    </p>
+                  </div>
+                )}
 
                 {/* Line Items Table */}
                 <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">
@@ -1114,7 +1315,7 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
                                 </span>
                               )}
                               <div className="flex items-center gap-2 mt-1.5">
-                                <button
+                                {!item.isCustomItem && <button
                                   type="button"
                                   id={`engraving-toggle-${index}`}
                                   onClick={() => handleToggleEngraving(index)}
@@ -1125,8 +1326,8 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
                                   }`}
                                 >
                                   {item.engraving ? "✓ Engraving" : "+ Engraving"}
-                                </button>
-                                {item.engraving && (
+                                </button>}
+                                {!item.isCustomItem && item.engraving && (
                                   <span className="text-[10px] font-bold uppercase tracking-wide bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
                                     Engraving +₹{ENGRAVING_CHARGE_PER_PIECE * item.quantity}
                                   </span>
@@ -1186,7 +1387,29 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
                               />
                             </td>
                             <td className="px-4 py-3 text-center">
-                              {invoiceGstRate === "" ? item.gst_rate : invoiceGstRate}%
+                              {item.isCustomItem ? (
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  step="0.01"
+                                  aria-label={`GST rate for ${item.name}`}
+                                  value={item.gst_rate}
+                                  onChange={(e) => {
+                                    const rate = Number(e.target.value);
+                                    if (Number.isFinite(rate) && rate >= 0 && rate <= 100) {
+                                      setLineItems((prev) =>
+                                        prev.map((line, lineIndex) =>
+                                          lineIndex === index ? { ...line, gst_rate: rate } : line
+                                        )
+                                      );
+                                    }
+                                  }}
+                                  className="w-16 border border-gray-300 rounded px-1 py-0.5 text-center"
+                                />
+                              ) : (
+                                <>{invoiceGstRate === "" ? item.gst_rate : invoiceGstRate}%</>
+                              )}
                             </td>
                             <td className="px-4 py-3 text-right font-bold text-gray-900">
                               <input
@@ -1459,6 +1682,15 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
                   </div>
 
                   <div className="pt-4 border-t border-purple-800">
+                    {errorMessage && (
+                      <div
+                        ref={submitErrorRef}
+                        role="alert"
+                        className="mb-3 p-3 bg-red-100 border border-red-300 rounded-lg text-red-800 text-xs font-bold"
+                      >
+                        {errorMessage}
+                      </div>
+                    )}
                     <button
                       type="submit"
                       disabled={

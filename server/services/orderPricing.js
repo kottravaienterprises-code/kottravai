@@ -136,8 +136,28 @@ const calculateOfflinePricing = ({
 
     // 1. Calculate item subtotals
     const lineDetails = items.map(item => {
-        const dbProduct = dbProducts.find(p => String(p.id) === String(item.id));
+        const isCustomItem = item.isCustomItem === true;
+        const dbProduct = isCustomItem
+            ? {
+                id: null,
+                name: typeof item.name === 'string' ? item.name.trim() : '',
+                price: Number(item.unitPrice ?? item.price),
+                original_price: null,
+                gst_rate: Number(item.gstRate ?? item.gst_rate ?? 0),
+                sku: item.sku || null,
+                variants: []
+            }
+            : dbProducts.find(p => String(p.id) === String(item.id));
         if (!dbProduct) throw new Error(`PRODUCT_NOT_FOUND: ${item.id}`);
+        if (isCustomItem && !dbProduct.name) {
+            throw new Error('CUSTOM_ITEM_NAME_REQUIRED');
+        }
+        if (isCustomItem && (!Number.isFinite(dbProduct.price) || dbProduct.price < 0)) {
+            throw new Error('INVALID_CUSTOM_ITEM_PRICE');
+        }
+        if (isCustomItem && (!Number.isFinite(dbProduct.gst_rate) || dbProduct.gst_rate < 0 || dbProduct.gst_rate > 100)) {
+            throw new Error('INVALID_CUSTOM_ITEM_GST_RATE');
+        }
 
         let originalUnitPrice = Number(dbProduct.price);
         if (item.selectedVariant && dbProduct.variants) {
@@ -178,7 +198,10 @@ const calculateOfflinePricing = ({
 
         return {
             productId: dbProduct.id,
-            productName: dbProduct.name || item.name || '',
+            isCustomItem,
+            productName: typeof item.name === 'string' && item.name.trim()
+                ? item.name.trim()
+                : dbProduct.name || '',
             sku: dbProduct.sku || item.sku || null,
             quantity,
             unitPrice: itemPrice,
@@ -253,6 +276,7 @@ const calculateOfflinePricing = ({
 
         return {
             productId: line.productId,
+            isCustomItem: line.isCustomItem,
             productName: line.productName,
             sku: line.sku,
             quantity: line.quantity,
@@ -266,7 +290,9 @@ const calculateOfflinePricing = ({
             gstRate: line.gstRate,
             cgst,
             sgst,
-            igst
+            igst,
+            selectedVariant: line.selectedVariant,
+            customizationData: line.customizationData
         };
     });
 

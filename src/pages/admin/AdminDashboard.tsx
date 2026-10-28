@@ -87,7 +87,7 @@ import { compressImage } from "../../utils/imageCompressor";
 import ImageOptimizer from "./ImageOptimizer";
 import axios from "axios";
 import jsPDF from "jspdf";
-import html2canvas from "html2canvas";
+import autoTable from "jspdf-autotable";
 // import { supabase } from '@/utils/supabaseClient';
 import { API_BASE } from "@/config/api";
 import PipelineDashboard from "./PipelineDashboard";
@@ -597,6 +597,7 @@ const AdminDashboard = () => {
   >(null);
   const [orderTab, setOrderTab] = useState<"normal" | "customized">("normal");
   const [showOfflineInvoiceModal, setShowOfflineInvoiceModal] = useState(false);
+  const [editingOfflineInvoice, setEditingOfflineInvoice] = useState<any | null>(null);
   const [selectedOrderDetails, setSelectedOrderDetails] = useState<any>(null);
   const [orderSearchQuery, setOrderSearchQuery] = useState("");
   const [orderFilterStatus, setOrderFilterStatus] = useState("All");
@@ -701,6 +702,7 @@ const AdminDashboard = () => {
   const [quickEditForm, setQuickEditForm] = useState({
     name: "",
     price: "",
+    gstRate: "0",
     isBestSeller: false,
     isGiftBundleItem: false,
     isLive: true,
@@ -1104,6 +1106,23 @@ const AdminDashboard = () => {
 
     const fmt = (n: number) =>
       `Rs. ${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+    const getCustomizationDetails = (item: any) => {
+      const customization = item.customizationData;
+      if (!customization?.isCustomized) return null;
+
+      const amount = Number(customization.customizationCharge || 0);
+      return {
+        label: customization.tag || (customization.engraving ? "Engraving" : "Customization"),
+        amount,
+      };
+    };
+    const getLineAmount = (item: any, unit: number, quantity: number) => {
+      const storedLineAmount = Number(item.line_total ?? item.lineTotal);
+      if (Number.isFinite(storedLineAmount)) return storedLineAmount;
+
+      const customization = getCustomizationDetails(item);
+      return unit * quantity + (customization?.amount || 0);
+    };
 
     // Total in words helper (Simplified for common totals)
     const numberToWords = (n: number) => {
@@ -1115,7 +1134,6 @@ const AdminDashboard = () => {
     container.id = "invoice-container";
     container.style.cssText =
       'position:fixed;left:-9999px;top:0;width:800px;background:#fff;padding:0;margin:0;box-sizing:border-box;font-family:"Segoe UI", Roboto, Helvetica, Arial, sans-serif;';
-    document.body.appendChild(container);
 
     const itemRows = items
       .map((item: any, i: number) => {
@@ -1135,6 +1153,8 @@ const AdminDashboard = () => {
           item.gstAmount ??
           Number(item.cgst || 0) + Number(item.sgst || 0) + Number(item.igst || 0);
         const gstText = gstRate > 0 ? ` | GST: ${gstRate}% (₹${gstAmount})` : '';
+        const customization = getCustomizationDetails(item);
+        const lineAmount = getLineAmount(item, unit, qty);
 
         return `
             <tr style="border-bottom: 1px solid #edf2f7;">
@@ -1142,10 +1162,11 @@ const AdminDashboard = () => {
                 <td style="padding: 12px; text-align: left;">
                     <div style="font-weight: 700; color: #2d3748; font-size: 12px; line-height: 1.3;">${itemName}</div>
                     <div style="font-size: 9px; color: #a0aec0; margin-top: 2px;">HSN/SAC: 6304${gstText}</div>
+                    ${customization ? `<div style="font-size: 9px; color: #8E2A8B; margin-top: 3px;">${customization.label}: ${fmt(customization.amount)}</div>` : ''}
                 </td>
                 <td style="padding: 12px; color: #4a5568; font-size: 11px; text-align: center; width: 60px; font-weight: 600;">${qty} Nos</td>
                 <td style="padding: 12px; color: #4a5568; font-size: 11px; text-align: right; width: 100px; font-family: 'Courier New', Courier, monospace;">${fmt(unit)}</td>
-                <td style="padding: 12px; color: #2D1B4E; font-size: 12px; font-weight: 800; text-align: right; width: 100px; font-family: 'Courier New', Courier, monospace;">${fmt(unit * qty)}</td>
+                <td style="padding: 12px; color: #2D1B4E; font-size: 12px; font-weight: 800; text-align: right; width: 100px; font-family: 'Courier New', Courier, monospace;">${fmt(lineAmount)}</td>
             </tr>`;
       })
       .join("");
@@ -1157,9 +1178,26 @@ const AdminDashboard = () => {
     ]
       .filter(Boolean)
       .join(", ");
+    const customerEmail = order.customerEmail || order.customer_email;
+    const customerPhone = order.customerPhone || order.customer_phone;
+    const customerGstin = order.customer_gstin || order.customerGstin;
+    const customerPan = order.customer_pan || order.customerPan;
+    const customerDetails = [
+      order.customer_company || order.customerCompany,
+      customerEmail && customerEmail !== "offline@kottravai.in" ? customerEmail : "",
+      order.address,
+      cityLine,
+      customerPhone && customerPhone !== "0000000000"
+        ? `Phone: ${customerPhone}`
+        : "",
+      customerGstin ? `Customer GSTIN: ${customerGstin}` : "",
+      customerPan ? `Customer PAN: ${customerPan}` : "",
+    ]
+      .filter(Boolean)
+      .join("<br/>");
 
     container.innerHTML = `
-        <div style="width: 800px; height: 1130px; display: flex; flex-direction: column; background: #fff; position: relative; color: #2d3748; box-sizing: border-box; overflow: hidden;">
+        <div style="width: 800px; min-height: 1130px; display: flex; flex-direction: column; background: #fff; position: relative; color: #2d3748; box-sizing: border-box;">
             
             <div style="height: 6px; background: linear-gradient(90deg, #2D1B4E, #8E2A8B); width: 100%;"></div>
 
@@ -1181,14 +1219,13 @@ const AdminDashboard = () => {
             <div style="padding: 0 50px; display: flex; gap: 30px; margin-bottom: 25px;">
                 <div style="flex: 1; border-left: 3px solid #8E2A8B; padding-left: 15px;">
                     <div style="font-size: 10px; font-weight: 900; color: #8E2A8B; text-transform: uppercase; margin-bottom: 6px; letter-spacing: 1px;">FROM</div>
-                    <div style="font-size: 16px; font-weight: 900; color: #2D1B4E; margin-bottom: 4px;">KOTTRAVAI ENTERPRISES PRIVATE LIMITED</div>
+                    <div style="font-size: 16px; font-weight: 900; color: #2D1B4E; margin-bottom: 4px;">${KOTTRAVAI_COMPANY_DETAILS.companyName}</div>
                     <div style="font-size: 10.5px; color: #4a5568; line-height: 1.5;">
-                        Vazhai Incubator,<br/>
-                        S Veerasamy Chettiar College,<br/>
-                        Puliyangudi - 627855,<br/>
-                        Tamil Nadu, India<br/>
-                        <span style="color: #718096; font-weight: 700;">GSTIN:</span> <span style="font-weight: 800; color: #2D1B4E;">33AALCK4299D1ZD</span><br/>
-                        <span style="color: #718096; font-weight: 700;">State:</span> Tamil Nadu
+                        ${KOTTRAVAI_COMPANY_DETAILS.addressLine1}<br/>
+                        ${KOTTRAVAI_COMPANY_DETAILS.addressLine2}<br/>
+                        ${KOTTRAVAI_COMPANY_DETAILS.cityStatePincode}<br/>
+                        <span style="color: #718096; font-weight: 700;">GSTIN:</span> <span style="font-weight: 800; color: #2D1B4E;">${KOTTRAVAI_COMPANY_DETAILS.gstin}</span><br/>
+                        <span style="color: #718096; font-weight: 700;">State:</span> ${KOTTRAVAI_COMPANY_DETAILS.state}
                     </div>
                 </div>
 
@@ -1196,10 +1233,7 @@ const AdminDashboard = () => {
                     <div style="font-size: 10px; font-weight: 900; color: #A0AEC0; text-transform: uppercase; margin-bottom: 6px; letter-spacing: 1px;">Billed To</div>
                     <div style="font-size: 16px; font-weight: 900; color: #2D1B4E; margin-bottom: 4px;">${order.customerName || "Customer"}</div>
                     <div style="font-size: 10.5px; color: #4a5568; line-height: 1.5;">
-                        ${order.customerEmail || ""}<br/>
-                        ${order.address || ""}<br/>
-                        ${cityLine}<br/>
-                        <span style="color: #718096; font-weight: 700;">Phone:</span> ${order.customerPhone || "N/A"}
+                        ${customerDetails}
                     </div>
                 </div>
             </div>
@@ -1315,45 +1349,323 @@ const AdminDashboard = () => {
             </div>
         </div>`;
 
-    toast.loading("Generating industry-grade tax invoice...", { id: "inv" });
+    toast.loading("Generating tax invoice...", { id: "inv" });
     try {
-      const canvas = await html2canvas(container, {
-        scale: 2,
-        useCORS: true,
-        allowTaint: true,
-        imageTimeout: 15000,
-        logging: false,
-        backgroundColor: "#ffffff",
+      container.remove();
+      const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const left = 15;
+      const right = pageWidth - 15;
+      const box = (x: number, y: number, width: number, height: number) => {
+        pdf.setFillColor(255, 255, 255);
+        pdf.setDrawColor(226, 232, 240);
+        pdf.setLineWidth(0.35);
+        pdf.roundedRect(x, y, width, height, 2, 2, "FD");
+      };
+      const logo = new Image();
+      logo.src = "/admin-logo.png";
+      await new Promise<void>((resolve, reject) => {
+        logo.onload = () => resolve();
+        logo.onerror = () => reject(new Error("Kottravai logo could not be loaded"));
       });
-      document.body.removeChild(container);
-
-      const imgData = canvas.toDataURL("image/png", 1.0);
-      const pdf = new jsPDF({
-        unit: "mm",
-        format: "a4",
-        orientation: "portrait",
-      });
-      const pdfW = pdf.internal.pageSize.getWidth();
-      const pdfH = (canvas.height * pdfW) / canvas.width;
-
-      if (pdfH <= 297) {
-        pdf.addImage(imgData, "PNG", 0, 0, pdfW, pdfH, undefined, "FAST");
-      } else {
-        let y = 0;
-        const pageH = 297;
-        while (y < pdfH) {
-          if (y > 0) pdf.addPage();
-          pdf.addImage(imgData, "PNG", 0, -y, pdfW, pdfH, undefined, "FAST");
-          y += pageH;
+      const logoCanvas = document.createElement("canvas");
+      logoCanvas.width = logo.naturalWidth;
+      logoCanvas.height = logo.naturalHeight;
+      const logoContext = logoCanvas.getContext("2d", { willReadFrequently: true });
+      if (!logoContext) throw new Error("Could not prepare the Kottravai logo for the invoice");
+      logoContext.drawImage(logo, 0, 0);
+      const logoPixels = logoContext.getImageData(0, 0, logoCanvas.width, logoCanvas.height);
+      let logoLeft = logoCanvas.width;
+      let logoTop = logoCanvas.height;
+      let logoRight = 0;
+      let logoBottom = 0;
+      for (let y = 0; y < logoCanvas.height; y += 1) {
+        for (let x = 0; x < logoCanvas.width; x += 1) {
+          if (logoPixels.data[(y * logoCanvas.width + x) * 4 + 3] > 16) {
+            logoLeft = Math.min(logoLeft, x);
+            logoTop = Math.min(logoTop, y);
+            logoRight = Math.max(logoRight, x);
+            logoBottom = Math.max(logoBottom, y);
+          }
         }
       }
+      if (logoRight <= logoLeft || logoBottom <= logoTop) {
+        throw new Error("Kottravai logo image is empty");
+      }
+      const croppedLogo = document.createElement("canvas");
+      croppedLogo.width = logoRight - logoLeft + 1;
+      croppedLogo.height = logoBottom - logoTop + 1;
+      const croppedLogoContext = croppedLogo.getContext("2d");
+      if (!croppedLogoContext) throw new Error("Could not crop the Kottravai logo");
+      croppedLogoContext.drawImage(
+        logo,
+        logoLeft,
+        logoTop,
+        croppedLogo.width,
+        croppedLogo.height,
+        0,
+        0,
+        croppedLogo.width,
+        croppedLogo.height,
+      );
+      const logoData = croppedLogo.toDataURL("image/png");
+      const logoAspectRatio = croppedLogo.width / croppedLogo.height;
+      const logoWidth = 52;
+      const logoHeight = logoWidth / logoAspectRatio;
+      const customerName = order.customerName || order.customer_name || "Customer";
+      const customerGstin = order.customer_gstin || order.customerGstin;
+      const customerPan = order.customer_pan || order.customerPan;
+      const customerEmail = order.customerEmail || order.customer_email;
+      const customerPhone = order.customerPhone || order.customer_phone;
+      const rawBillingAddress = order.billing_address || order.billingAddress;
+      const billingAddress =
+        rawBillingAddress && typeof rawBillingAddress === "object"
+          ? [
+              rawBillingAddress.address,
+              rawBillingAddress.city,
+              rawBillingAddress.state,
+              rawBillingAddress.pincode,
+            ]
+              .filter(Boolean)
+              .join(", ")
+          : rawBillingAddress ||
+            [order.address, order.city, order.state, order.pincode]
+              .filter(Boolean)
+              .join(", ");
+      const invoiceDate = dateStr;
+      const paymentMethod = order.payment_method || order.paymentMethod || "Prepaid";
+      const paymentStatus = order.payment_status || order.paymentStatus || "PAID";
 
-      const safeName = (order.customerName || "Customer").replace(/\s+/g, "_");
+      const drawContinuationHeader = () => {
+        pdf.setFillColor(45, 27, 78);
+        pdf.rect(0, 0, pageWidth, 3, "F");
+        const continuationLogoWidth = 36;
+        pdf.addImage(
+          logoData,
+          "PNG",
+          left,
+          7,
+          continuationLogoWidth,
+          continuationLogoWidth / logoAspectRatio,
+        );
+        pdf.setTextColor(45, 27, 78);
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(16);
+        pdf.text("TAX INVOICE - CONTINUED", right, 13, { align: "right" });
+      };
+
+      pdf.setFillColor(45, 27, 78);
+      pdf.rect(0, 0, pageWidth, 3, "F");
+      pdf.addImage(logoData, "PNG", left, 7, logoWidth, logoHeight);
+      pdf.setTextColor(45, 27, 78);
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(18);
+      pdf.text("TAX INVOICE", right, 14, { align: "right" });
+      pdf.setFontSize(9);
+      pdf.text(`Invoice No: ${invoiceId}`, right, 20, { align: "right" });
+      pdf.setFont("helvetica", "normal");
+      pdf.setTextColor(80, 80, 80);
+      pdf.setFontSize(8);
+
+      const sellerLines = [
+        KOTTRAVAI_COMPANY_DETAILS.companyName,
+        KOTTRAVAI_COMPANY_DETAILS.addressLine1,
+        KOTTRAVAI_COMPANY_DETAILS.addressLine2,
+        KOTTRAVAI_COMPANY_DETAILS.cityStatePincode,
+        `GSTIN: ${KOTTRAVAI_COMPANY_DETAILS.gstin}`,
+      ].filter(Boolean);
+      const customerLines = [
+        customerName,
+        order.customer_company || order.customerCompany,
+        customerEmail && customerEmail !== "offline@kottravai.in" ? customerEmail : "",
+        billingAddress,
+        customerPhone && customerPhone !== "0000000000" ? `Phone: ${customerPhone}` : "",
+        customerGstin ? `Customer GSTIN: ${customerGstin}` : "",
+        customerPan ? `Customer PAN: ${customerPan}` : "",
+      ].filter(Boolean);
+      box(left, 27, 87, 44);
+      box(108, 27, 87, 44);
+      pdf.setFillColor(248, 245, 250);
+      pdf.roundedRect(left + 0.3, 27.3, 86.4, 8, 2, 2, "F");
+      pdf.roundedRect(108.3, 27.3, 86.4, 8, 2, 2, "F");
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(10);
+      pdf.setTextColor(142, 42, 139);
+      pdf.text("FROM", left + 4, 32.5);
+      pdf.setTextColor(113, 128, 150);
+      pdf.text("BILLED TO", 112, 32.5);
+      pdf.setFont("helvetica", "normal");
+      pdf.setTextColor(45, 55, 72);
+      pdf.setFontSize(9);
+      pdf.text(pdf.splitTextToSize(sellerLines.join("\n"), 78), left + 4, 40);
+      pdf.text(pdf.splitTextToSize(customerLines.join("\n"), 78), 112, 40);
+
+      pdf.setFillColor(45, 27, 78);
+      pdf.roundedRect(left, 74, pageWidth - 30, 20, 2, 2, "F");
+      pdf.setTextColor(255, 255, 255);
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(8);
+      pdf.text(`INVOICE DATE: ${invoiceDate}`, left + 5, 82);
+      pdf.text(`PAYMENT: ${paymentMethod}`, left + 72, 82);
+      pdf.text(`STATUS: ${String(paymentStatus).toUpperCase()}`, right - 5, 82, {
+        align: "right",
+      });
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(7);
+      pdf.text(`Place of Supply: ${order.place_of_supply || order.placeOfSupply || order.state || "N/A"}`, left + 5, 90);
+
+      const tableRows = items.map((item: any, index: number) => {
+        let unit = Number(item.price ?? item.unitPrice ?? item.unit_price ?? 0);
+        const quantity = Number(item.quantity || 0);
+        if (grandTotal > 0 && unit * quantity > grandTotal * 50) unit /= 100;
+        const gstRate = Number(item.gst_rate ?? item.gstRate ?? 0);
+        const gstValue =
+          item.gst_amount ??
+          item.gstAmount ??
+          Number(item.cgst || 0) + Number(item.sgst || 0) + Number(item.igst || 0);
+        const description =
+          item.name || item.productName || item.product_name || item.title || "Item";
+        const customization = getCustomizationDetails(item);
+        const lineAmount = getLineAmount(item, unit, quantity);
+        return [
+          String(index + 1),
+          `${description}${customization ? `\n${customization.label}: ${fmt(customization.amount)}` : ""}\nHSN/SAC: ${item.hsn || item.hsn_code || "6304"} | GST: ${gstRate}% (Rs. ${Number(gstValue || 0).toFixed(2)})`,
+          `${quantity} Nos`,
+          fmt(unit),
+          fmt(lineAmount),
+        ];
+      });
+
+      autoTable(pdf, {
+        startY: 100,
+        head: [["No.", "Item Description", "Qty", "Rate", "Amount"]],
+        body: tableRows,
+        theme: "grid",
+        margin: { left, right: 15, top: 28, bottom: 20 },
+        rowPageBreak: "avoid",
+        styles: {
+          font: "helvetica",
+          fontSize: 8,
+          cellPadding: 3,
+          textColor: [45, 55, 72],
+          lineColor: [226, 232, 240],
+          lineWidth: 0.15,
+          overflow: "linebreak",
+          valign: "middle",
+        },
+        headStyles: {
+          fillColor: [45, 27, 78],
+          textColor: [255, 255, 255],
+          fontStyle: "bold",
+        },
+        columnStyles: {
+          0: { cellWidth: 10, halign: "center" },
+          1: { cellWidth: "auto" },
+          2: { cellWidth: 20, halign: "center" },
+          3: { cellWidth: 30, halign: "right" },
+          4: { cellWidth: 32, halign: "right", fontStyle: "bold" },
+        },
+        didDrawPage: (data) => {
+          if (data.pageNumber > 1) drawContinuationHeader();
+        },
+      });
+
+      const tableEndY = (pdf as jsPDF & { lastAutoTable?: { finalY: number } })
+        .lastAutoTable?.finalY ?? 100;
+      if (tableEndY + 108 > pageHeight - 18) {
+        pdf.addPage();
+        drawContinuationHeader();
+      }
+      let summaryY =
+        (pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ??
+        100;
+      if (summaryY + 108 > pageHeight - 18) summaryY = 30;
+      else summaryY += 8;
+
+      box(left, summaryY, 180, 15);
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(10);
+      pdf.setTextColor(45, 27, 78);
+      pdf.text(
+        pdf.splitTextToSize(`Amount in Words: ${numberToWords(grandTotal)}`, 172),
+        left + 4,
+        summaryY + 9,
+      );
+      summaryY += 19;
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9);
+      pdf.setTextColor(80, 80, 80);
+
+      const totals = [
+        ["Subtotal", fmt(subtotal)],
+        ...(discount > 0 ? [["Discount", `-${fmt(discount)}`]] : []),
+        ...(isOfflineInvoice ? [["Taxable Amount", fmt(taxableAmount)]] : []),
+        ["Shipping", fmt(shipping)],
+        ["GST", fmt(gstAmount)],
+        ["Grand Total", fmt(grandTotal)],
+      ];
+      box(105, summaryY, 90, 45);
+      let totalsY = summaryY + 8;
+      totals.forEach(([label, value]) => {
+        pdf.setFont("helvetica", label === "Grand Total" ? "bold" : "normal");
+        pdf.text(label, 109, totalsY);
+        pdf.text(value, 191, totalsY, { align: "right" });
+        totalsY += label === "Grand Total" ? 7 : 6;
+      });
+
+      summaryY += 51;
+      box(left, summaryY, 87, 36);
+      box(108, summaryY, 87, 36);
+      pdf.setFillColor(248, 245, 250);
+      pdf.roundedRect(left + 0.3, summaryY + 0.3, 86.4, 8, 2, 2, "F");
+      pdf.roundedRect(108.3, summaryY + 0.3, 86.4, 8, 2, 2, "F");
+      pdf.setFont("helvetica", "bold");
+      pdf.setTextColor(45, 27, 78);
+      pdf.text("Payment Details", left + 4, summaryY + 6);
+      pdf.text("Terms & Conditions", 112, summaryY + 6);
+      summaryY += 12;
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(8);
+      pdf.text(
+        [
+          KOTTRAVAI_COMPANY_DETAILS.bankDetails.accountName,
+          `Account No: ${KOTTRAVAI_COMPANY_DETAILS.bankDetails.accountNumber}`,
+          `IFSC: ${KOTTRAVAI_COMPANY_DETAILS.bankDetails.ifscCode}`,
+          `GSTIN: ${KOTTRAVAI_COMPANY_DETAILS.gstin}`,
+        ],
+        left + 4,
+        summaryY,
+      );
+      pdf.text(
+        [
+          "GST is calculated as applicable.",
+          "Handcrafted products may have unique variations.",
+          "Claims must be reported within 48 hours.",
+        ],
+        112,
+        summaryY,
+      );
+
+      const pageCount = pdf.getNumberOfPages();
+      for (let page = 1; page <= pageCount; page += 1) {
+        pdf.setPage(page);
+        pdf.setDrawColor(226, 232, 240);
+        pdf.line(left, pageHeight - 12, right, pageHeight - 12);
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(7);
+        pdf.setTextColor(113, 128, 150);
+        pdf.text("kottravai.in | support@kottravai.in | +91 97870 30811", left, pageHeight - 7);
+        pdf.text(`Page ${page} of ${pageCount}`, right, pageHeight - 7, {
+          align: "right",
+        });
+      }
+
+      const safeName = customerName.replace(/\s+/g, "_");
       pdf.save(`Kottravai_Tax_Invoice_${invoiceId}_${safeName}.pdf`);
-      toast.success("Professional tax invoice generated!", { id: "inv" });
+      toast.success("Complete tax invoice generated!", { id: "inv" });
     } catch (err) {
-      if (document.getElementById("invoice-container"))
-        document.body.removeChild(container);
+      if (document.getElementById("invoice-container")) container.remove();
       toast.error("Invoice generation failed", { id: "inv" });
       console.error(err);
     }
@@ -1513,6 +1825,7 @@ const AdminDashboard = () => {
   const [formData, setFormData] = useState({
     name: "",
     price: "",
+    gstRate: "0",
     originalPrice: "",
     campaignTag: "",
     category: categories[0]?.slug || "", // Use slug for value
@@ -1738,6 +2051,7 @@ const AdminDashboard = () => {
     setFormData({
       name: product.name,
       price: product.price.toString(),
+      gstRate: String(product.gst_rate ?? product.gstRate ?? 0),
       originalPrice: product.originalPrice ? product.originalPrice.toString() : "",
       campaignTag: product.campaignTag || "",
       category: catSlug,
@@ -1812,6 +2126,7 @@ const AdminDashboard = () => {
     setQuickEditForm({
       name: product.name,
       price: product.price.toString(),
+      gstRate: String(product.gst_rate ?? product.gstRate ?? 0),
       isBestSeller: product.isBestSeller || false,
       isGiftBundleItem: product.isGiftBundleItem || false,
       isLive: product.isLive !== undefined ? product.isLive : true,
@@ -1819,6 +2134,12 @@ const AdminDashboard = () => {
   };
 
   const handleQuickUpdate = async (product: any) => {
+    const gstRate = Number(quickEditForm.gstRate);
+    if (!Number.isFinite(gstRate) || gstRate < 0 || gstRate > 100) {
+      toast.error("GST rate must be between 0 and 100");
+      return;
+    }
+
     setIsUploading(true);
     const updateToast = toast.loading("Performing quick update...");
     try {
@@ -1826,6 +2147,7 @@ const AdminDashboard = () => {
         ...product,
         name: quickEditForm.name,
         price: parseFloat(quickEditForm.price),
+        gst_rate: gstRate,
         isBestSeller: quickEditForm.isBestSeller,
         isGiftBundleItem: quickEditForm.isGiftBundleItem,
         isLive: quickEditForm.isLive,
@@ -1852,6 +2174,7 @@ const AdminDashboard = () => {
       originalPrice: "",
       campaignTag: "",
       price: "",
+      gstRate: "0",
       category: categories[0]?.slug || "",
       description: "",
       shortDescription: "",
@@ -1933,6 +2256,9 @@ const AdminDashboard = () => {
       (!formData.price || isNaN(parseFloat(formData.price)))
     )
       return toast.error("Please enter a valid price");
+    const gstRate = Number(formData.gstRate);
+    if (!Number.isFinite(gstRate) || gstRate < 0 || gstRate > 100)
+      return toast.error("GST rate must be between 0 and 100");
     if (!formData.category) return toast.error("Please select a category");
     if (!mainImage && !mainImageFile)
       return toast.error("Main Product Image is required");
@@ -1996,6 +2322,7 @@ const AdminDashboard = () => {
         id: editingId || Date.now().toString(),
         name: formData.name,
         price: formData.isCustomRequest ? 0 : parseFloat(formData.price),
+        gst_rate: gstRate,
         category: categoryName,
         categorySlug: formData.category,
         slug: formData.name
@@ -5467,6 +5794,24 @@ const AdminDashboard = () => {
                       disabled={formData.isCustomRequest || isUploading}
                     />
                   </div>
+                  <div className="space-y-2">
+                    <label className="text-sm font-bold text-gray-700">
+                      GST Rate (%)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={formData.gstRate}
+                      onChange={(e) =>
+                        setFormData({ ...formData, gstRate: e.target.value })
+                      }
+                      className="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-[#8E2A8B] focus:border-[#8E2A8B] outline-none transition-all"
+                      placeholder="0"
+                      disabled={isUploading}
+                    />
+                  </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <label className="text-sm font-bold text-gray-700">
@@ -6724,7 +7069,10 @@ const AdminDashboard = () => {
                 </h3>
                 <div className="flex items-center gap-3">
                   <button
-                    onClick={() => setShowOfflineInvoiceModal(true)}
+                    onClick={() => {
+                      setEditingOfflineInvoice(null);
+                      setShowOfflineInvoiceModal(true);
+                    }}
                     className="bg-[#2D1B4E] text-white px-4 py-2 rounded-lg font-bold text-sm hover:bg-[#8E2A8B] transition-all flex items-center gap-2 shadow-md"
                   >
                     <Plus size={18} />
@@ -7109,6 +7457,19 @@ const AdminDashboard = () => {
                                 Invoice
                               </span>
                             </button>
+                            {order.source === "offline" && (
+                              <button
+                                onClick={() => {
+                                  setEditingOfflineInvoice(order);
+                                  setShowOfflineInvoiceModal(true);
+                                }}
+                                className="text-amber-600 hover:text-amber-800 p-2 hover:bg-amber-50 rounded-lg transition-colors flex items-center gap-1"
+                                title="Edit Offline Invoice"
+                              >
+                                <Pencil size={18} />
+                                <span className="text-[10px] font-bold">Edit</span>
+                              </button>
+                            )}
 
                             {true && (
                               <button
@@ -7457,6 +7818,9 @@ const AdminDashboard = () => {
                     <th className="px-6 py-4 font-bold text-sm uppercase tracking-wider">
                       Price
                     </th>
+                    <th className="px-6 py-4 font-bold text-sm uppercase tracking-wider">
+                      GST Rate
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -7499,6 +7863,25 @@ const AdminDashboard = () => {
                                     setQuickEditForm({
                                       ...quickEditForm,
                                       price: e.target.value,
+                                    })
+                                  }
+                                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-[#8E2A8B] focus:border-[#8E2A8B] outline-none bg-white"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[10px] font-black uppercase tracking-widest text-[#2D1B4E]">
+                                  GST Rate (%)
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="0.01"
+                                  value={quickEditForm.gstRate}
+                                  onChange={(e) =>
+                                    setQuickEditForm({
+                                      ...quickEditForm,
+                                      gstRate: e.target.value,
                                     })
                                   }
                                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-[#8E2A8B] focus:border-[#8E2A8B] outline-none bg-white"
@@ -7658,6 +8041,9 @@ const AdminDashboard = () => {
                           <td className="px-6 py-4 font-bold text-[#8E2A8B]">
                             ₹{product.price}
                           </td>
+                          <td className="px-6 py-4 text-sm font-bold text-gray-700">
+                            {Number(product.gst_rate ?? product.gstRate ?? 0)}%
+                          </td>
                         </>
                       )}
                     </tr>
@@ -7685,13 +8071,17 @@ const AdminDashboard = () => {
 
       <CreateOfflineInvoiceModal
         isOpen={showOfflineInvoiceModal}
-        onClose={() => setShowOfflineInvoiceModal(false)}
+        onClose={() => {
+          setShowOfflineInvoiceModal(false);
+          setEditingOfflineInvoice(null);
+        }}
+        editingOrder={editingOfflineInvoice}
         products={products}
         apiBase={API_BASE}
         adminToken={sessionStorage.getItem("kottravai_admin_token") || ""}
         onInvoiceCreated={(newOrder) => {
           if (typeof fetchAllOrders === 'function') {
-            fetchAllOrders();
+            fetchAllOrders(true);
           }
         }}
         onGenerateInvoicePdf={(order) => {

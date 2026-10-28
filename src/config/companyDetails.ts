@@ -27,9 +27,9 @@ export interface CompanyDetails {
 
 export const KOTTRAVAI_COMPANY_DETAILS: CompanyDetails = {
   companyName: "KOTTRAVAI ENTERPRISES PRIVATE LIMITED",
-  addressLine1: "Vazhai Incubator,",
-  addressLine2: "S Veerasamy Chettiar College,",
-  cityStatePincode: "Puliyangudi - 627855, Tamil Nadu, India",
+  addressLine1: "NO.25/2, 2-1th STREET,",
+  addressLine2: "BUNGALOW SURANDAI,",
+  cityStatePincode: "Surandai, Virakeralampudur, Tirunelveli- 627859, Tamil Nadu",
   gstin: "33AALCK4299D1ZD",
   state: "Tamil Nadu",
   stateCode: "33",

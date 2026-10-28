@@ -70,16 +70,11 @@ export const OrderProvider = ({ children }: { children: ReactNode }) => {
         }
     }, [user?.email]);
 
-    const lastAdminFetchRef = useRef<number>(0);
+    const adminFetchInProgressRef = useRef(false);
     const fetchAllOrders = useCallback(async (force = false) => {
-        const recentlyFetched = Date.now() - lastAdminFetchRef.current < 30000;
         if (!force && hasFetchedAdminOrders.current) return;
-        if (force && recentlyFetched) {
-            console.log('🛡️ Throttling admin orders fetch');
-            return;
-        }
-
-        lastAdminFetchRef.current = Date.now();
+        if (adminFetchInProgressRef.current) return;
+        adminFetchInProgressRef.current = true;
 
         try {
             // Priority: Session Storage (User's active login token) -> Env Var -> Default Fallback
@@ -99,6 +94,8 @@ export const OrderProvider = ({ children }: { children: ReactNode }) => {
             hasFetchedAdminOrders.current = true;
         } catch (error) {
             console.error("Failed to fetch all orders for admin", error);
+        } finally {
+            adminFetchInProgressRef.current = false;
         }
     }, []);
 
@@ -200,4 +197,3 @@ export const useOrders = () => {
     }
     return context;
 };
-
