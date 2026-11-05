@@ -65,10 +65,14 @@ CREATE TABLE IF NOT EXISTS orders (
 -- Create indexes for performance
 CREATE INDEX IF NOT EXISTS idx_products_slug ON products(slug);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
+CREATE INDEX IF NOT EXISTS idx_products_category_slug ON products(category_slug);
 CREATE INDEX IF NOT EXISTS idx_reviews_product_id ON reviews(product_id);
 CREATE INDEX IF NOT EXISTS idx_orders_customer_email ON orders(customer_email);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_orders_payment_id ON orders(payment_id);
+CREATE INDEX IF NOT EXISTS idx_orders_items_sales_gin
+    ON orders USING GIN (items jsonb_path_ops)
+    WHERE status IN ('Processing', 'Delivered');
 
 -- Users Table (Custom Auth)
 CREATE TABLE IF NOT EXISTS users (
@@ -113,6 +117,5 @@ CREATE INDEX IF NOT EXISTS idx_users_mobile ON users(mobile);
 CREATE INDEX IF NOT EXISTS idx_otps_mobile ON otps(mobile);
 CREATE INDEX IF NOT EXISTS idx_email_otps_email ON email_otps(email);
 CREATE INDEX IF NOT EXISTS idx_wishlist_username ON wishlist(username);
-
 
 

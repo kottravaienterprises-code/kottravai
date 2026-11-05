@@ -547,7 +547,6 @@ const runMigrations = async () => {
 
         // Create GIST index for fuzzy search if not exists
         await db.query(`CREATE INDEX IF NOT EXISTS idx_products_search_trgm ON products USING gist (name gist_trgm_ops, category gist_trgm_ops, description gist_trgm_ops)`).catch(() => { });
-
         // Schema Integrity: Ensure price can handle decimals and large values
         await db.query(`ALTER TABLE products ALTER COLUMN price TYPE NUMERIC(12,2)`).catch(err => {
             console.warn('⚠️  Price column type migration skipped:', err.message);
@@ -1400,8 +1399,10 @@ app.get('/api/init-db', async (req, res) => {
         CREATE INDEX IF NOT EXISTS idx_admin_logs_action ON admin_audit_logs(action);
 
         CREATE INDEX IF NOT EXISTS idx_products_slug ON products(slug);
+        CREATE INDEX IF NOT EXISTS idx_products_category_slug ON products(category_slug);
         CREATE INDEX IF NOT EXISTS idx_orders_payment_id ON orders(payment_id);
         CREATE INDEX IF NOT EXISTS idx_orders_customer_email ON orders(customer_email);
+        CREATE INDEX IF NOT EXISTS idx_orders_items_sales_gin ON orders USING GIN (items jsonb_path_ops) WHERE status IN ('Processing', 'Delivered');
         CREATE INDEX IF NOT EXISTS idx_wishlist_username ON wishlist(username);
         CREATE INDEX IF NOT EXISTS idx_chat_logs_session ON chat_audit_logs(session_id);
         `;
@@ -3263,19 +3264,25 @@ app.get('/api/products', async (req, res) => {
         const limitVal = parseInt(req.query.limit) || (isAdmin ? 5000 : 1000);
         const offsetVal = parseInt(req.query.offset) || 0;
         
-                let queryText = q 
-            ? `SELECT p.*, ts_rank(p.search_vector, websearch_to_tsquery('english', $1)) AS relevance, COALESCE(sales_aggregation.sales_count, 0) AS "salesCount", COALESCE(sales_aggregation.revenue, 0) AS "salesRevenue"`
-            : 'SELECT p.*, COALESCE(sales_aggregation.sales_count, 0) AS "salesCount", COALESCE(sales_aggregation.revenue, 0) AS "salesRevenue"';
-            
-        let joinClause = ` LEFT JOIN (
-                SELECT 
-                    (item->>'id')::uuid AS product_id, 
+        const includeSales = req.query.sort === 'best-selling';
+        let queryText = q
+            ? `SELECT p.*, ts_rank(p.search_vector, websearch_to_tsquery('english', $1)) AS relevance`
+            : 'SELECT p.*';
+
+        let joinClause = '';
+        if (includeSales) {
+            queryText += `, COALESCE(sales_aggregation.sales_count, 0) AS "salesCount", COALESCE(sales_aggregation.revenue, 0) AS "salesRevenue"`;
+            joinClause = ` LEFT JOIN LATERAL (
+                SELECT
                     SUM((item->>'quantity')::integer) AS sales_count,
                     SUM((item->>'price')::numeric * (item->>'quantity')::numeric) AS revenue
-                FROM orders, jsonb_array_elements(items) AS item
-                WHERE status IN ('Processing', 'Delivered')
-                GROUP BY (item->>'id')::uuid
-            ) sales_aggregation ON p.id = sales_aggregation.product_id`;
+                FROM orders o
+                CROSS JOIN LATERAL jsonb_array_elements(o.items) AS item
+                WHERE o.status IN ('Processing', 'Delivered')
+                    AND o.items @> jsonb_build_array(jsonb_build_object('id', p.id::text))
+                    AND item->>'id' = p.id::text
+            ) sales_aggregation ON TRUE`;
+        }
         
         queryText += ' FROM products p' + joinClause;
         
