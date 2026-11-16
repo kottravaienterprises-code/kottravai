@@ -595,7 +595,7 @@ const AdminDashboard = () => {
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<
     boolean | null
   >(null);
-  const [orderTab, setOrderTab] = useState<"normal" | "customized">("normal");
+  const [orderTab, setOrderTab] = useState<"normal" | "customized" | "direct" | "offline">("normal");
   const [showOfflineInvoiceModal, setShowOfflineInvoiceModal] = useState(false);
   const [editingOfflineInvoice, setEditingOfflineInvoice] = useState<any | null>(null);
   const [selectedOrderDetails, setSelectedOrderDetails] = useState<any>(null);
@@ -7115,23 +7115,37 @@ const AdminDashboard = () => {
                 </div>
               </div>
 
-              <div className="flex items-center gap-4 border-b border-gray-200 mb-6 pb-2">
-                <button
-                  onClick={() => setOrderTab("normal")}
-                  className={`px-4 py-2 font-bold text-sm rounded-t-lg transition-colors ${orderTab === "normal" ? "text-[#8E2A8B] border-b-2 border-[#8E2A8B]" : "text-gray-500 hover:text-gray-700"}`}
-                >
-                  Normal Orders
-                </button>
-                <button
-                  onClick={() => setOrderTab("customized")}
-                  className={`px-4 py-2 font-bold text-sm rounded-t-lg transition-colors ${orderTab === "customized" ? "text-[#8E2A8B] border-b-2 border-[#8E2A8B]" : "text-gray-500 hover:text-gray-700"}`}
-                >
-                  ✨ Customized Orders
-                </button>
+              <div className="flex items-center gap-4 overflow-x-auto border-b border-gray-200 mb-6 pb-2">
+                  <button
+                    onClick={() => setOrderTab("normal")}
+                    className={`px-4 py-2 font-bold text-sm rounded-t-lg transition-colors ${orderTab === "normal" ? "text-[#8E2A8B] border-b-2 border-[#8E2A8B]" : "text-gray-500 hover:text-gray-700"}`}
+                  >
+                    Normal Orders
+                  </button>
+                  <button
+                    onClick={() => setOrderTab("customized")}
+                    className={`px-4 py-2 font-bold text-sm rounded-t-lg transition-colors ${orderTab === "customized" ? "text-[#8E2A8B] border-b-2 border-[#8E2A8B]" : "text-gray-500 hover:text-gray-700"}`}
+                  >
+                    ✨ Customized Orders
+                  </button>
+                  <button
+                    onClick={() => setOrderTab("direct")}
+                    className={`px-4 py-2 font-bold text-sm rounded-t-lg transition-colors whitespace-nowrap ${orderTab === "direct" ? "text-[#8E2A8B] border-b-2 border-[#8E2A8B]" : "text-gray-500 hover:text-gray-700"}`}
+                  >
+                    Direct Invoices
+                  </button>
+                  <button
+                    onClick={() => setOrderTab("offline")}
+                    className={`px-4 py-2 font-bold text-sm rounded-t-lg transition-colors whitespace-nowrap ${orderTab === "offline" ? "text-[#8E2A8B] border-b-2 border-[#8E2A8B]" : "text-gray-500 hover:text-gray-700"}`}
+                  >
+                    Offline Invoices
+                  </button>
               </div>
 
               {(() => {
                 let filteredOrders = orders.filter(o => {
+                  if (orderTab === "direct") return o.source !== "offline";
+                  if (orderTab === "offline") return o.source === "offline";
                   const hasCustom = o.has_customizations || (o.items && o.items.some((i: any) => i.customizationData?.isCustomized));
                   return orderTab === "customized" ? hasCustom : !hasCustom;
                 });
@@ -7503,13 +7517,13 @@ const AdminDashboard = () => {
                         </td>
                       </tr>
                     ))}
-                    {orders.length === 0 && (
+                    {filteredOrders.length === 0 && (
                       <tr>
                         <td
                           colSpan={7}
                           className="px-6 py-10 text-center text-gray-400"
                         >
-                          No orders found.
+                          No invoices match the selected filters.
                         </td>
                       </tr>
                     )}
