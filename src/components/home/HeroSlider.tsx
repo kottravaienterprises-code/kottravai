@@ -19,14 +19,6 @@ const HeroSlider = () => {
         hotspot?: { className: string };
     }[] = [
             {
-                image: '/slide4-desktop.webp',
-                tabletImage: '/slide4-tablet.webp',
-                mobileImage: '/slide4-mobile.webp',
-                alt: 'Gift Hampers Collection',
-                link: '/category/hampers',
-                showTextOverlay: false
-            },
-            {
                 image: '/slide1-desktop.webp',
                 tabletImage: '/slide1-tablet.webp',
                 mobileImage: '/slide1-mobile.webp',
