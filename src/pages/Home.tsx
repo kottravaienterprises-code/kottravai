@@ -79,11 +79,11 @@ const Home = () => {
                 <meta property="og:description" content="Kottravai offers premium handcrafted terracotta jewellery, heritage mixes, and essential care products. Shop our exclusive collection today." />
                 <meta property="og:url" content={`${SITE_URL}/`} />
                 <meta property="og:type" content="website" />
-                <meta property="og:image" content={`${SITE_URL}/hero.webp`} />
+                <meta property="og:image" content={`${SITE_URL}/christmas-new-year-banner.webp`} />
                 <meta name="twitter:card" content="summary_large_image" />
                 <meta name="twitter:title" content="Kottravai | Handmade Crafts, Eco Products & Traditional Food Mixes" />
                 <meta name="twitter:description" content="Kottravai offers premium handcrafted terracotta jewellery, heritage mixes, and essential care products. Shop our exclusive collection today." />
-                <meta name="twitter:image" content={`${SITE_URL}/hero.webp`} />
+                <meta name="twitter:image" content={`${SITE_URL}/christmas-new-year-banner.webp`} />
                 <script type="application/ld+json">
                     {JSON.stringify({
                         '@context': 'https://schema.org',
@@ -106,7 +106,7 @@ const Home = () => {
                         }
                     })}
                 </script>
-                <link rel="preload" as="image" href="/hero.webp" fetchPriority="high" />
+                <link rel="preload" as="image" href="/christmas-new-year-banner.webp" fetchPriority="high" />
             </Helmet>
 
             {/* 1. Hero — EAGER, LCP element lives here */}

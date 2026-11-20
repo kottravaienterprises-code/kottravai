@@ -19,6 +19,14 @@ const HeroSlider = () => {
         hotspot?: { className: string };
     }[] = [
             {
+                image: '/christmas-new-year-banner.webp',
+                tabletImage: '/christmas-new-year-banner.webp',
+                mobileImage: '/christmas-new-year-banner.webp',
+                alt: 'Kottravai Christmas and New Year handcrafted gifts',
+                link: '/category/hampers',
+                showTextOverlay: false
+            },
+            {
                 image: '/slide1-desktop.webp',
                 tabletImage: '/slide1-tablet.webp',
                 mobileImage: '/slide1-mobile.webp',
