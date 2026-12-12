@@ -407,9 +407,8 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
             id: item.id,
             name: item.name.trim(),
             isCustomItem: item.isCustomItem || false,
-            ...(item.isCustomItem
-              ? { unitPrice: item.price, gstRate: item.gst_rate }
-              : {}),
+            unitPrice: item.price,
+            gstRate: item.gst_rate,
             quantity: item.quantity,
             selectedVariant: item.selectedVariant || null,
             discountPercentage: item.discountPercentage,
@@ -677,9 +676,8 @@ export const CreateOfflineInvoiceModal: React.FC<CreateOfflineInvoiceModalProps>
           id: item.id,
           name: item.name.trim(),
           isCustomItem: item.isCustomItem || false,
-          ...(item.isCustomItem
-            ? { unitPrice: item.price, gstRate: item.gst_rate }
-            : {}),
+          unitPrice: item.price,
+          gstRate: item.gst_rate,
           quantity: item.quantity,
           selectedVariant: item.selectedVariant || null,
           discountPercentage: item.discountPercentage,

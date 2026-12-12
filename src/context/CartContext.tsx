@@ -16,6 +16,8 @@ export interface CartItem extends Product {
         customizationCharge: number;
     };
     customizationHash?: string;
+    // Variant weight exactly as stored in the cart (used to match on remove/update)
+    variantWeight?: string;
 }
 
 interface CartContextType {
@@ -164,6 +166,7 @@ export const CartProvider = ({ children }: { children: ReactNode }) => {
                 quantity: item.quantity,
                 selectedVariant,
                 customizationData: item.customizationData,
+                variantWeight: item.variantWeight,
                 // Inject the hash so we can match it in components
                 ...((item.customizationHash) ? { customizationHash: item.customizationHash } : {})
             } as any;

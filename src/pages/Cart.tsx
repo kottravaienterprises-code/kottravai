@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Minus, ShoppingBag, X, CheckCircle2, ChevronRight, Truck } from 'lucide-react';
+import { Plus, Minus, ShoppingBag, CheckCircle2, ChevronRight, Truck, Trash2 } from 'lucide-react';
 import MainLayout from '@/layouts/MainLayout';
 import { useCart } from '@/context/CartContext';
 import { useShipping } from '@/hooks/useShipping';
@@ -25,6 +25,7 @@ const Cart = () => {
         cart,
         removeFromCart,
         updateQuantity,
+        clearCart,
         cartTotal,
         addToCart,
         couponCode: contextCouponCode,
@@ -116,14 +117,7 @@ const Cart = () => {
 
                                 <div className="divide-y divide-gray-100 border-t border-gray-100">
                                     {cart.map((item) => (
-                                        <div key={`${item.id}-${item.selectedVariant?.weight || 'default'}`} className="py-6 flex flex-col md:flex-row items-center gap-8">
-                                            {/* Remove Button */}
-                                            <button
-                                                onClick={() => removeFromCart(item.id, item.selectedVariant?.weight, item.customizationHash)}
-                                                className="text-gray-300 hover:text-black transition-colors"
-                                            >
-                                                <X size={20} />
-                                            </button>
+                                        <div key={`${item.id}-${item.variantWeight || item.selectedVariant?.weight || 'default'}-${item.customizationHash || 'std'}`} className="py-6 flex flex-col md:flex-row items-center gap-8">
 
                                             {/* Product Image */}
                                             <div className="w-24 h-28 bg-gray-50 flex-shrink-0 overflow-hidden rounded">
@@ -181,7 +175,7 @@ const Cart = () => {
                                             {/* Quantity Controls */}
                                             <div className="flex items-center border border-gray-200 self-center">
                                                 <button
-                                                    onClick={() => updateQuantity(item.id, item.quantity - 1, item.selectedVariant?.weight, item.customizationHash)}
+                                                    onClick={() => updateQuantity(item.id, item.quantity - 1, item.variantWeight ?? item.selectedVariant?.weight, item.customizationHash)}
                                                     className="w-10 h-10 flex items-center justify-center hover:bg-gray-50 disabled:opacity-30"
                                                     disabled={item.quantity <= 1}
                                                 >
@@ -189,7 +183,7 @@ const Cart = () => {
                                                 </button>
                                                 <span className="w-8 text-center text-sm font-medium">{item.quantity}</span>
                                                 <button
-                                                    onClick={() => updateQuantity(item.id, item.quantity + 1, item.selectedVariant?.weight, item.customizationHash)}
+                                                    onClick={() => updateQuantity(item.id, item.quantity + 1, item.variantWeight ?? item.selectedVariant?.weight, item.customizationHash)}
                                                     className="w-10 h-10 flex items-center justify-center hover:bg-gray-50"
                                                 >
                                                     <Plus size={14} />
@@ -207,8 +201,40 @@ const Cart = () => {
                                                     </div>
                                                 )}
                                             </div>
+
+                                            {/* Remove Button */}
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    removeFromCart(item.id, item.variantWeight ?? item.selectedVariant?.weight, item.customizationHash);
+                                                    toast.success('Item removed from cart');
+                                                }}
+                                                aria-label={`Remove ${item.name} from cart`}
+                                                title="Remove from cart"
+                                                className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-gray-500 border border-gray-200 rounded hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition-colors self-center"
+                                            >
+                                                <Trash2 size={16} />
+                                                <span>Remove</span>
+                                            </button>
                                         </div>
                                     ))}
+                                </div>
+
+                                {/* Clear Cart */}
+                                <div className="mt-4 flex justify-end">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (window.confirm('Remove all items from your cart?')) {
+                                                clearCart();
+                                                toast.success('Cart cleared');
+                                            }
+                                        }}
+                                        className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-red-600 transition-colors"
+                                    >
+                                        <Trash2 size={14} />
+                                        Clear cart
+                                    </button>
                                 </div>
 
                                 {/* Special Instructions */}
